@@ -18,6 +18,8 @@ $docs = [
     'escaped' => '<a xmlns:p="urn:x&amp;y" xml:lang="a&lt;b"><t/></a>',
     'ds is other ns' => '<ds:a xmlns:ds="urn:other"><t/></ds:a>',
     'ds is default' => '<a xmlns="http://www.w3.org/2000/09/xmldsig#"><t/></a>',
+    'ds declared on root' => '<a xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><t/></a>',
+    'other dsig prefix' => '<a xmlns:x="http://www.w3.org/2000/09/xmldsig#"><t/></a>',
 ];
 // method => [exclusive, with comments]
 $methods = [
@@ -30,29 +32,52 @@ $methods = [
 $pem = file_get_contents(__DIR__.'/certificate.pem');
 foreach ($docs as $name => $xml) {
     $ok = true;
-    foreach ($methods as $method => [$exclusive, $comments]) {
-        $doc = new DOMDocument();
-        $doc->loadXML($xml);
-        $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, ['type' => 'private']);
-        $key->loadKey($pem);
+    // Signature with the usual prefix and in the default namespace.
+    foreach (['ds', ''] as $prefix) {
+        foreach ($methods as $method => [$exclusive, $comments]) {
+            $doc = new DOMDocument();
+            $doc->loadXML($xml);
+            $key = new XMLSecurityKey(XMLSecurityKey::RSA_SHA256, ['type' => 'private']);
+            $key->loadKey($pem);
 
-        $dsig = new XMLSecurityDSig();
-        $dsig->setCanonicalMethod($method);
-        $dsig->addReference($doc, XMLSecurityDSig::SHA256, [XMLSecurityDSig::ENVELOPED], ['force_uri' => true]);
-        $dsig->sign($key, $doc->getElementsByTagName('t')->item(0));
+            $dsig = new XMLSecurityDSig($prefix);
+            $dsig->setCanonicalMethod($method);
+            $dsig->addReference($doc, XMLSecurityDSig::SHA256, [XMLSecurityDSig::ENVELOPED], ['force_uri' => true]);
+            $dsig->sign($key, $doc->getElementsByTagName('t')->item(0));
 
-        // Canonicalized in place by libxml, as any other implementation would do.
-        $ds = XMLSecurityDSig::XMLDSIGNS;
-        $expected = $doc->getElementsByTagNameNS($ds, 'SignedInfo')->item(0)->C14N($exclusive, $comments);
-        $value = base64_decode($doc->getElementsByTagNameNS($ds, 'SignatureValue')->item(0)->textContent);
+            // Canonicalized in place by libxml, as any other implementation would do.
+            $ds = XMLSecurityDSig::XMLDSIGNS;
+            $expected = $doc->getElementsByTagNameNS($ds, 'SignedInfo')->item(0)->C14N($exclusive, $comments);
+            $value = base64_decode($doc->getElementsByTagNameNS($ds, 'SignatureValue')->item(0)->textContent);
 
-        $ok = $ok && openssl_verify($expected, $value, $pem, 'SHA256') === 1;
+            $ok = $ok && openssl_verify($expected, $value, $pem, 'SHA256') === 1;
 
-        $verifier = new XMLSecurityDSig();
-        $verifier->locateSignature($doc);
-        $ok = $ok && $verifier->canonicalizeSignedInfo() === $expected;
+            // A verifier reads the serialized document, not the one built in memory.
+            $parsed = new DOMDocument();
+            $parsed->loadXML($doc->saveXML());
+            $verifier = new XMLSecurityDSig();
+            $verifier->locateSignature($parsed);
+            $ok = $ok && $verifier->canonicalizeSignedInfo()
+                === $parsed->getElementsByTagNameNS($ds, 'SignedInfo')->item(0)->C14N($exclusive, $comments);
+        }
     }
     echo $name, ': ', $ok ? 'OK' : 'FAIL', "\n";
+}
+
+// Signature written by another tool: default namespace, although the root already
+// declares a prefix for it. Signing with this library would rewrite the prefix.
+$ds = XMLSecurityDSig::XMLDSIGNS;
+foreach (['ds', 'x'] as $prefix) {
+    $doc = new DOMDocument();
+    $doc->loadXML(
+        "<a xmlns:$prefix='$ds'><Signature xmlns='$ds'><SignedInfo>".
+        "<CanonicalizationMethod Algorithm='".XMLSecurityDSig::C14N."'/><Reference URI=''/>".
+        "</SignedInfo></Signature></a>"
+    );
+    $verifier = new XMLSecurityDSig();
+    $verifier->locateSignature($doc);
+    $expected = $doc->getElementsByTagNameNS($ds, 'SignedInfo')->item(0)->C14N();
+    echo 'third party, root declares ', $prefix, ': ', $verifier->canonicalizeSignedInfo() === $expected ? 'OK' : 'FAIL', "\n";
 }
 ?>
 --EXPECT--
@@ -65,3 +90,7 @@ unused outer ns: OK
 escaped: OK
 ds is other ns: OK
 ds is default: OK
+ds declared on root: OK
+other dsig prefix: OK
+third party, root declares ds: OK
+third party, root declares x: OK

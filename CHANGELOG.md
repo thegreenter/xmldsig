@@ -34,7 +34,6 @@ Security (see SECURITY_AUDIT.md):
 
 Performance:
 - `SignedXml` parses the private key once and reuses it while the certificate does not change.
-- `SignedInfo` is canonicalized in a minimal document, so its cost no longer grows with the size of the signed XML.
 
 Platform:
 - Require PHP >= 8.1 (and `ext-libxml`).

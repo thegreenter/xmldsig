@@ -70,18 +70,13 @@ class SignedXml
     protected $privateKey;
 
     /**
-     * Parsed private key, reused while $privateKey does not change.
+     * Parsed private key of each instance, with the value it was parsed from.
      *
-     * @var OpenSSLAsymmetricKey|null
-     */
-    private $loadedKey;
-
-    /**
-     * Value of $privateKey that $loadedKey was parsed from.
+     * Kept out of the instance because an OpenSSL key cannot be serialized.
      *
-     * @var string|null
+     * @var \WeakMap<self, array{string, OpenSSLAsymmetricKey}>|null
      */
-    private $loadedKeySource;
+    private static $loadedKeys;
 
     /**
      * Public key.
@@ -115,20 +110,6 @@ class SignedXml
      */
     protected $canonicalMethod = XMLSecurityDSig::C14N;
 
-
-    /**
-     * The parsed key cannot be serialized; it is loaded again when needed.
-     *
-     * @return array
-     */
-    public function __serialize(): array
-    {
-        $copy = clone $this;
-        $copy->loadedKey = null;
-        $copy->loadedKeySource = null;
-
-        return (array) $copy;
-    }
 
     /**
      * Firma el contenido del xml y retorna el contenido firmado.
@@ -267,13 +248,7 @@ class SignedXml
                  'type' => 'private',
             ]
         );
-        if ($this->loadedKey !== null && $this->loadedKeySource === $this->privateKey) {
-            $objKey->loadKey($this->loadedKey);
-        } else {
-            $objKey->loadKey($this->privateKey);
-            $this->loadedKey = $objKey->key instanceof OpenSSLAsymmetricKey ? $objKey->key : null;
-            $this->loadedKeySource = $this->privateKey;
-        }
+        $this->loadPrivateKey($objKey);
 
         $objXMLSecDSig = $this->createXmlSecurityDSig();
         $objXMLSecDSig->setCanonicalMethod($this->canonicalMethod);
@@ -417,6 +392,27 @@ class SignedXml
         }
 
         return $objKey;
+    }
+
+    /**
+     * Load the private key, parsing it only when it has changed.
+     *
+     * @param XMLSecurityKey $objKey
+     */
+    private function loadPrivateKey(XMLSecurityKey $objKey)
+    {
+        self::$loadedKeys = self::$loadedKeys ?? new \WeakMap();
+        $loaded = self::$loadedKeys[$this] ?? null;
+        if ($loaded !== null && $loaded[0] === $this->privateKey) {
+            $objKey->loadKey($loaded[1]);
+
+            return;
+        }
+
+        $objKey->loadKey($this->privateKey);
+        if ($objKey->key instanceof OpenSSLAsymmetricKey) {
+            self::$loadedKeys[$this] = [$this->privateKey, $objKey->key];
+        }
     }
 
     private function getNodeSign(DOMDocument $data)

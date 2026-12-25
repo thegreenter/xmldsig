@@ -16,6 +16,17 @@ openssl_x509_export(openssl_csr_sign($csr, null, $pkey, 1), $otherCert);
 openssl_pkey_export($pkey, $otherKey);
 $otherPem = $otherKey.$otherCert;
 
+// A subclass keeps control of its own serialization.
+class SignerWithResource extends SignedXml
+{
+    public $resource;
+
+    public function __sleep()
+    {
+        return ['privateKey', 'publicKey', 'keyAlgorithm', 'digestAlgorithm', 'canonicalMethod'];
+    }
+}
+
 function verifiesWith($signed, $cert)
 {
     $verifier = new SignedXml();
@@ -38,10 +49,18 @@ var_dump(verifiesWith($second, $otherPem), verifiesWith($second, $pem));
 // The signer can still be serialized after signing.
 $copy = unserialize(serialize($signer));
 var_dump($copy->signXml($xml) === $second);
+
+$custom = new SignerWithResource();
+$custom->setCertificate($pem);
+$custom->resource = function () {};
+var_dump($custom->signXml($xml) === $first);
+var_dump(unserialize(serialize($custom))->signXml($xml) === $first);
 ?>
 --EXPECT--
 bool(true)
 bool(true)
 bool(true)
 bool(false)
+bool(true)
+bool(true)
 bool(true)
