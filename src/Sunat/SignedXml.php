@@ -6,6 +6,7 @@ use DOMDocument;
 use Greenter\XMLSecLibs\XMLSecEnc;
 use Greenter\XMLSecLibs\XMLSecurityDSig;
 use Greenter\XMLSecLibs\XMLSecurityKey;
+use OpenSSLAsymmetricKey;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -69,6 +70,20 @@ class SignedXml
     protected $privateKey;
 
     /**
+     * Parsed private key, reused while $privateKey does not change.
+     *
+     * @var OpenSSLAsymmetricKey|null
+     */
+    private $loadedKey;
+
+    /**
+     * Value of $privateKey that $loadedKey was parsed from.
+     *
+     * @var string|null
+     */
+    private $loadedKeySource;
+
+    /**
      * Public key.
      *
      * @var string
@@ -100,6 +115,20 @@ class SignedXml
      */
     protected $canonicalMethod = XMLSecurityDSig::C14N;
 
+
+    /**
+     * The parsed key cannot be serialized; it is loaded again when needed.
+     *
+     * @return array
+     */
+    public function __serialize(): array
+    {
+        $copy = clone $this;
+        $copy->loadedKey = null;
+        $copy->loadedKeySource = null;
+
+        return (array) $copy;
+    }
 
     /**
      * Firma el contenido del xml y retorna el contenido firmado.
@@ -238,7 +267,13 @@ class SignedXml
                  'type' => 'private',
             ]
         );
-        $objKey->loadKey($this->privateKey);
+        if ($this->loadedKey !== null && $this->loadedKeySource === $this->privateKey) {
+            $objKey->loadKey($this->loadedKey);
+        } else {
+            $objKey->loadKey($this->privateKey);
+            $this->loadedKey = $objKey->key instanceof OpenSSLAsymmetricKey ? $objKey->key : null;
+            $this->loadedKeySource = $this->privateKey;
+        }
 
         $objXMLSecDSig = $this->createXmlSecurityDSig();
         $objXMLSecDSig->setCanonicalMethod($this->canonicalMethod);

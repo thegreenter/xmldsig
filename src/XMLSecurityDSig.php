@@ -312,6 +312,34 @@ class XMLSecurityDSig
     }
 
     /**
+     * Copy a node into a minimal document that keeps its canonicalization context.
+     *
+     * Canonicalizing a node walks its whole document, however small the node is.
+     * The copy hangs from its ancestors without their other children, because C14N
+     * inherits from them the namespaces in scope and the xml:* attributes. They are
+     * cloned, not rebuilt from their values, to keep the namespaces exactly as libxml
+     * stores them.
+     *
+     * @param DOMElement $node
+     * @return DOMElement
+     */
+    private function isolateNode($node)
+    {
+        $ancestors = array();
+        for ($parent = $node->parentNode; $parent instanceof DOMElement; $parent = $parent->parentNode) {
+            array_unshift($ancestors, $parent);
+        }
+
+        $doc = new DOMDocument();
+        $target = $doc;
+        foreach ($ancestors as $ancestor) {
+            $target = $target->appendChild($doc->importNode($ancestor->cloneNode(false), true));
+        }
+
+        return $target->appendChild($doc->importNode($node, true));
+    }
+
+    /**
      * @return null|string
      */
     public function canonicalizeSignedInfo()
@@ -346,7 +374,7 @@ class XMLSecurityDSig
                 if (! in_array($canonicalmethod, array(self::C14N, self::C14N_COMMENTS, self::EXC_C14N, self::EXC_C14N_COMMENTS), true)) {
                     throw new Exception("Unsupported CanonicalizationMethod: '$canonicalmethod'");
                 }
-                $this->signedInfo = $this->canonicalizeData($signInfoNode, $canonicalmethod, null, $prefixList);
+                $this->signedInfo = $this->canonicalizeData($this->isolateNode($signInfoNode), $canonicalmethod, null, $prefixList);
                 return $this->signedInfo;
             }
         }
@@ -922,7 +950,7 @@ class XMLSecurityDSig
                 $nodeset = $xpath->query($query, $sInfo);
                 $sMethod = $nodeset->item(0);
                 $sMethod->setAttribute('Algorithm', $objKey->type);
-                $data = $this->canonicalizeData($sInfo, $this->canonicalMethod);
+                $data = $this->canonicalizeData($this->isolateNode($sInfo), $this->canonicalMethod);
                 $sigValue = base64_encode($this->signData($objKey, $data));
                 $sigValueNode = $this->createNewSignNode('SignatureValue', $sigValue);
                 if ($infoSibling = $sInfo->nextSibling) {
