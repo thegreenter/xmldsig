@@ -6,6 +6,7 @@ use DOMDocument;
 use Greenter\XMLSecLibs\XMLSecEnc;
 use Greenter\XMLSecLibs\XMLSecurityDSig;
 use Greenter\XMLSecLibs\XMLSecurityKey;
+use OpenSSLAsymmetricKey;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -67,6 +68,15 @@ class SignedXml
      * @var string
      */
     protected $privateKey;
+
+    /**
+     * Parsed private key of each instance, with the value it was parsed from.
+     *
+     * Kept out of the instance because an OpenSSL key cannot be serialized.
+     *
+     * @var \WeakMap<self, array{string, OpenSSLAsymmetricKey}>|null
+     */
+    private static $loadedKeys;
 
     /**
      * Public key.
@@ -238,7 +248,7 @@ class SignedXml
                  'type' => 'private',
             ]
         );
-        $objKey->loadKey($this->privateKey);
+        $this->loadPrivateKey($objKey);
 
         $objXMLSecDSig = $this->createXmlSecurityDSig();
         $objXMLSecDSig->setCanonicalMethod($this->canonicalMethod);
@@ -382,6 +392,27 @@ class SignedXml
         }
 
         return $objKey;
+    }
+
+    /**
+     * Load the private key, parsing it only when it has changed.
+     *
+     * @param XMLSecurityKey $objKey
+     */
+    private function loadPrivateKey(XMLSecurityKey $objKey)
+    {
+        self::$loadedKeys = self::$loadedKeys ?? new \WeakMap();
+        $loaded = self::$loadedKeys[$this] ?? null;
+        if ($loaded !== null && $loaded[0] === $this->privateKey) {
+            $objKey->loadKey($loaded[1]);
+
+            return;
+        }
+
+        $objKey->loadKey($this->privateKey);
+        if ($objKey->key instanceof OpenSSLAsymmetricKey) {
+            self::$loadedKeys[$this] = [$this->privateKey, $objKey->key];
+        }
     }
 
     private function getNodeSign(DOMDocument $data)

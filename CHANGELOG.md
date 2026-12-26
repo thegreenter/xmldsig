@@ -32,6 +32,9 @@ Security (see SECURITY_AUDIT.md):
 - `SignedXml::verify()` returns `false` for malformed signatures (unknown canonicalization, several `SignedInfo`,
   invalid certificate) and verifies a copy, so the caller's document keeps its Signature.
 
+Performance:
+- `SignedXml` parses the private key once and reuses it while the certificate does not change.
+
 Platform:
 - Require PHP >= 8.1 (and `ext-libxml`).
 - Fix PHP 8.4 implicit nullable deprecation in `SignedXml::getPublicKey()` and a float to int conversion in
