@@ -1,6 +1,8 @@
 # xmldsig
 
 ## Unreleased
+
+## 29 Dec 2026, 6.0.1
 - `SignedXml` parses the private key once and reuses it while the certificate does not change.
 
 ## 24 Nov 2026, 6.0.0
