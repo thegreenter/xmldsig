@@ -1,6 +1,9 @@
-# xmlseclibs
+# xmldsig
 
-## Unreleased (major)
+## Unreleased
+- `SignedXml` parses the private key once and reuses it while the certificate does not change.
+
+## 24 Nov 2026, 6.0.0
 Upstream (robrichards/xmlseclibs 3.0.4 - 3.1.5):
 - Reject signatures with more than one `SignedInfo` and only process `SignedInfo[1]` (CVE-2019-3465).
 - Throw when canonicalization fails instead of signing/verifying `false` (3.1.4, canonicalization bypass).
@@ -31,9 +34,6 @@ Security (see SECURITY_AUDIT.md):
   throws the same `Failure decrypting Data` error. `RSA_OAEP` only supports SHA-1 digest and MGF1-SHA1.
 - `SignedXml::verify()` returns `false` for malformed signatures (unknown canonicalization, several `SignedInfo`,
   invalid certificate) and verifies a copy, so the caller's document keeps its Signature.
-
-Performance:
-- `SignedXml` parses the private key once and reuses it while the certificate does not change.
 
 Platform:
 - Require PHP >= 8.1 (and `ext-libxml`).
